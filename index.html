@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ステーションアラーム</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* 電光掲示板風のフォント設定 */
+        @import url('https://fonts.googleapis.com/css2?family=DotGothic16&display=swap');
+        
+        body {
+            background-color: #1a1a1a;
+            color: #e0e0e0;
+            font-family: 'DotGothic16', sans-serif;
+           a margin: 0;
+            padding: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        .led-text-green { color: #39ff14; text-shadow: 0 0 5px #39ff14; }
+        .led-text-orange { color: #ff9900; text-shadow: 0 0 5px #ff9900; }
+        .led-text-red { color: #ff0000; text-shadow: 0 0 5px #ff0000; }
+
+        .panel {
+            background-color: #0a0a0a;
+            border: 4px solid #333;
+            border-radius: 10px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.8), inset 0 0 20px rgba(0,0,0,0.8);
+        }
+
+        /* カスタムスクロールバー */
+        select::-webkit-scrollbar { width: 12px; }
+        select::-webkit-scrollbar-track { background: #1a1a1a; }
+        select::-webkit-scrollbar-thumb { background-color: #4a4a4a; border-radius: 6px; }
+    </style>
+</head>
+<body>
+
+    <div class="panel w-full max-w-md p-6 m-4 flex flex-col gap-6 relative overflow-hidden">
+        
+        <!-- ヘッダー -->
+        <div class="text-center border-b-2 border-gray-700 pb-2">
+            <h1 class="text-2xl led-text-orange tracking-widest">STATION ALARM</h1>
+            <p class="text-xs text-gray-500 mt-1">NEXT DEPARTURE</p>
+        </div>
+
+        <!-- 時計表示 -->
+        <div class="text-center bg-black py-6 rounded border-2 border-gray-800">
+            <div id="current-time" class="text-6xl led-text-green tracking-widest">--:--:--</div>
+            <div id="current-date" class="text-sm text-green-700 mt-2">----/--/--</div>
+        </div>
+
+        <!-- コントロールパネル -->
+        <div class="flex flex-col gap-4 bg-gray-900 p-4 rounded border border-gray-700">
+            
+            <!-- 時間設定 -->
+            <div class="flex flex-col">
+                <label for="alarm-time" class="text-sm text-gray-400 mb-1">■ 発車時刻 (アラーム)</label>
+                <input type="time" id="alarm-time" class="bg-black text-white border border-gray-600 p-2 rounded focus:outline-none focus:border-orange-500 text-lg led-text-orange font-sans">
+            </div>
+
+            <!-- メロディ選択 -->
+            <div class="flex flex-col">
+                <label for="melody-select" class="text-sm text-gray-400 mb-1">■ 発車メロディ</label>
+                <select id="melody-select" class="bg-black text-white border border-gray-600 p-2 rounded focus:outline-none focus:border-orange-500 font-sans">
+                    <option value="">リストを取得中...</option>
+                </select>
+                <p id="fetch-status" class="text-xs text-gray-500 mt-1">GitHubからデータをロード中</p>
+            </div>
+
+            <!-- アクションボタン -->
+            <button id="toggle-btn" class="mt-2 w-full py-3 rounded text-xl font-bold transition-all duration-300 bg-gray-700 text-gray-300 hover:bg-gray-600">
+                アラーム セット
+            </button>
+        </div>
+
+        <!-- ステータス表示 -->
+        <div id="status-display" class="text-center text-sm text-gray-500 h-6">
+            アラームは設定されていません
+        </div>
+
+        <!-- アラーム鳴動中のオーバーレイ -->
+        <div id="ringing-modal" class="absolute inset-0 bg-black/90 flex flex-col items-center justify-center z-50 hidden">
+            <div class="animate-pulse text-center">
+                <h2 class="text-5xl led-text-red mb-4">!! DEPARTURE !!</h2>
+                <p class="text-xl led-text-orange mb-8">ドアが閉まります。ご注意ください。</p>
+            </div>
+            <button id="stop-btn" class="bg-red-700 hover:bg-red-600 text-white border-2 border-red-400 px-8 py-4 rounded-full text-2xl font-bold shadow-[0_0_15px_rgba(255,0,0,0.6)] transition-all">
+                アラーム停止
+            </button>
+        </div>
+
+    </div>
+
+    <script>
+        // GitHub APIの設定
+        const GITHUB_API_URL = "https://api.github.com/repos/pipocorp-japan/StationAlarm/contents/melody";
+        
+        // 状態管理
+        let alarmTime = null;
+        let isAlarmActive = false;
+        let isRinging = false;
+        const audioPlayer = new Audio();
+        
+        // DOM要素
+        const timeDisplay = document.getElementById('current-time');
+        const dateDisplay = document.getElementById('current-date');
+        const timeInput = document.getElementById('alarm-time');
+        const melodySelect = document.getElementById('melody-select');
+        const fetchStatus = document.getElementById('fetch-status');
+        const toggleBtn = document.getElementById('toggle-btn');
+        const statusDisplay = document.getElementById('status-display');
+        const ringingModal = document.getElementById('ringing-modal');
+        const stopBtn = document.getElementById('stop-btn');
+
+        // --- 初期化処理 ---
+        function init() {
+            updateClock();
+            setInterval(updateClock, 1000); // 1秒ごとに時計を更新
+            fetchMelodies();
+            
+            // イベントリスナー
+            toggleBtn.addEventListener('click', toggleAlarm);
+            stopBtn.addEventListener('click', stopAlarm);
+        }
+
+        // --- GitHubからメロディリストを取得 ---
+        async function fetchMelodies() {
+            try {
+                const response = await fetch(GITHUB_API_URL);
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                const data = await response.json();
+                
+                // .mp3ファイルのみを抽出
+                const mp3Files = data.filter(file => file.name.endsWith('.mp3'));
+                
+                melodySelect.innerHTML = ''; // ローディング表示をクリア
+                
+                if (mp3Files.length === 0) {
+                    melodySelect.innerHTML = '<option value="">mp3ファイルが見つかりません</option>';
+                    fetchStatus.textContent = "リポジトリに音声ファイルがありません";
+                    fetchStatus.classList.add('text-red-500');
+                    return;
+                }
+
+                // 選択肢を生成
+                mp3Files.forEach(file => {
+                    const option = document.createElement('option');
+                    option.value = file.download_url; // rawデータのURL
+                    // .mp3を取り除いてメロディ名とする
+                    option.textContent = file.name.replace('.mp3', '');
+                    melodySelect.appendChild(option);
+                });
+
+                fetchStatus.textContent = `${mp3Files.length}曲のメロディを読み込みました`;
+                fetchStatus.classList.remove('text-gray-500');
+                fetchStatus.classList.add('text-green-500');
+
+            } catch (error) {
+                console.error("Melody fetch error:", error);
+                melodySelect.innerHTML = '<option value="">取得エラー</option>';
+                fetchStatus.textContent = "リポジトリの読み込みに失敗しました。URLまたは制限を確認してください。";
+                fetchStatus.classList.remove('text-gray-500');
+                fetchStatus.classList.add('text-red-500');
+                
+                // エラー時のフォールバックテスト用（実際の運用時は削除してもよい）
+                /*
+                const option = document.createElement('option');
+                option.value = "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3";
+                option.textContent = "テスト用メロディ (Fallback)";
+                melodySelect.appendChild(option);
+                */
+            }
+        }
+
+        // --- 時計の更新とアラーム判定 ---
+        function updateClock() {
+            const now = new Date();
+            
+            // 時刻のフォーマット (HH:MM:SS)
+            const hours = String(now.getHours()).padStart(2, '0');
+            const minutes = String(now.getMinutes()).padStart(2, '0');
+            const seconds = String(now.getSeconds()).padStart(2, '0');
+            timeDisplay.textContent = `${hours}:${minutes}:${seconds}`;
+
+            // 日付のフォーマット (YYYY/MM/DD)
+            const year = now.getFullYear();
+            const month = String(now.getMonth() + 1).padStart(2, '0');
+            const day = String(now.getDate()).padStart(2, '0');
+            dateDisplay.textContent = `${year}/${month}/${day}`;
+
+            // アラームの判定
+            if (isAlarmActive && !isRinging) {
+                const currentTimeString = `${hours}:${minutes}`;
+                // 設定時刻と一致し、かつ秒が00になった瞬間に発火（1分間に1回のみ鳴るように制御）
+                if (currentTimeString === alarmTime && seconds === '00') {
+                    startAlarm();
+                }
+            }
+        }
+
+        // --- アラームのON/OFF切り替え ---
+        function toggleAlarm() {
+            if (isAlarmActive) {
+                // アラーム解除
+                isAlarmActive = false;
+                alarmTime = null;
+                
+                toggleBtn.textContent = "アラーム セット";
+                toggleBtn.classList.remove('bg-green-700', 'hover:bg-green-600', 'text-white', 'shadow-[0_0_10px_#39ff14]');
+                toggleBtn.classList.add('bg-gray-700', 'hover:bg-gray-600', 'text-gray-300');
+                
+                timeInput.disabled = false;
+                melodySelect.disabled = false;
+                statusDisplay.textContent = "アラームは設定されていません";
+                statusDisplay.className = "text-center text-sm text-gray-500 h-6";
+                
+            } else {
+                // アラーム設定
+                if (!timeInput.value) {
+                    alert("発車時刻を設定してください。");
+                    return;
+                }
+                if (!melodySelect.value) {
+                    alert("発車メロディを選択するか、読み込みをお待ちください。");
+                    return;
+                }
+
+                // ブラウザの自動再生ポリシー対策：ユーザー操作時にダミーでAudioを触る
+                audioPlayer.src = melodySelect.value;
+                audioPlayer.load();
+
+                alarmTime = timeInput.value;
+                isAlarmActive = true;
+                
+                toggleBtn.textContent = "アラーム 解除";
+                toggleBtn.classList.remove('bg-gray-700', 'hover:bg-gray-600', 'text-gray-300');
+                toggleBtn.classList.add('bg-green-700', 'hover:bg-green-600', 'text-white', 'shadow-[0_0_10px_#39ff14]');
+                
+                timeInput.disabled = true;
+                melodySelect.disabled = true;
+                statusDisplay.innerHTML = `<span class="led-text-green">■ 設定中：${alarmTime} 発車</span>`;
+            }
+        }
+
+        // --- アラーム鳴動処理 ---
+        function startAlarm() {
+            isRinging = true;
+            
+            // 選択されたURLをセットして再生
+            audioPlayer.src = melodySelect.value;
+            audioPlayer.loop = true; // メロディをループさせる
+            
+            audioPlayer.play().catch(e => {
+                console.error("Audio playback failed:", e);
+                // 自動再生がブロックされた場合のフォールバックアラート
+                alert("発車時刻です！（ブラウザの制限により音声が再生できませんでした）");
+            });
+
+            // 画面をアラーム状態にする
+            ringingModal.classList.remove('hidden');
+        }
+
+        // --- アラーム停止処理 ---
+        function stopAlarm() {
+            isRinging = false;
+            audioPlayer.pause();
+            audioPlayer.currentTime = 0; // 再生位置をリセット
+            
+            ringingModal.classList.add('hidden');
+            
+            // アラームをOFF状態に戻す
+            toggleAlarm();
+        }
+
+        // 起動
+        window.addEventListener('DOMContentLoaded', init);
+
+    </script>
+</body>
+</html>
