@@ -6,14 +6,14 @@
     <title>ステーションアラーム</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <style>
-        /* 電光掲示板風のフォント設定 */
+        /* デジタル時計風のフォント設定 */
         @import url('https://fonts.googleapis.com/css2?family=DotGothic16&display=swap');
         
         body {
             background-color: #1a1a1a;
             color: #e0e0e0;
             font-family: 'DotGothic16', sans-serif;
-           a margin: 0;
+            margin: 0;
             padding: 0;
             display: flex;
             justify-content: center;
@@ -45,7 +45,7 @@
         <!-- ヘッダー -->
         <div class="text-center border-b-2 border-gray-700 pb-2">
             <h1 class="text-2xl led-text-orange tracking-widest">STATION ALARM</h1>
-            <p class="text-xs text-gray-500 mt-1">NEXT DEPARTURE</p>
+            <p class="text-xs text-gray-500 mt-1">ALARM CLOCK</p>
         </div>
 
         <!-- 時計表示 -->
@@ -59,13 +59,13 @@
             
             <!-- 時間設定 -->
             <div class="flex flex-col">
-                <label for="alarm-time" class="text-sm text-gray-400 mb-1">■ 発車時刻 (アラーム)</label>
+                <label for="alarm-time" class="text-sm text-gray-400 mb-1">■ アラーム時刻</label>
                 <input type="time" id="alarm-time" class="bg-black text-white border border-gray-600 p-2 rounded focus:outline-none focus:border-orange-500 text-lg led-text-orange font-sans">
             </div>
 
             <!-- メロディ選択 -->
             <div class="flex flex-col">
-                <label for="melody-select" class="text-sm text-gray-400 mb-1">■ 発車メロディ</label>
+                <label for="melody-select" class="text-sm text-gray-400 mb-1">■ アラーム音 (駅メロ)</label>
                 <select id="melody-select" class="bg-black text-white border border-gray-600 p-2 rounded focus:outline-none focus:border-orange-500 font-sans">
                     <option value="">リストを取得中...</option>
                 </select>
@@ -86,8 +86,8 @@
         <!-- アラーム鳴動中のオーバーレイ -->
         <div id="ringing-modal" class="absolute inset-0 bg-black/90 flex flex-col items-center justify-center z-50 hidden">
             <div class="animate-pulse text-center">
-                <h2 class="text-5xl led-text-red mb-4">!! DEPARTURE !!</h2>
-                <p class="text-xl led-text-orange mb-8">ドアが閉まります。ご注意ください。</p>
+                <h2 class="text-5xl led-text-red mb-4">!! ALARM !!</h2>
+                <p class="text-xl led-text-orange mb-8">時間になりました。</p>
             </div>
             <button id="stop-btn" class="bg-red-700 hover:bg-red-600 text-white border-2 border-red-400 px-8 py-4 rounded-full text-2xl font-bold shadow-[0_0_15px_rgba(255,0,0,0.6)] transition-all">
                 アラーム停止
@@ -165,17 +165,9 @@
             } catch (error) {
                 console.error("Melody fetch error:", error);
                 melodySelect.innerHTML = '<option value="">取得エラー</option>';
-                fetchStatus.textContent = "リポジトリの読み込みに失敗しました。URLまたは制限を確認してください。";
+                fetchStatus.textContent = "リストの読み込みに失敗しました。";
                 fetchStatus.classList.remove('text-gray-500');
                 fetchStatus.classList.add('text-red-500');
-                
-                // エラー時のフォールバックテスト用（実際の運用時は削除してもよい）
-                /*
-                const option = document.createElement('option');
-                option.value = "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3";
-                option.textContent = "テスト用メロディ (Fallback)";
-                melodySelect.appendChild(option);
-                */
             }
         }
 
@@ -224,11 +216,11 @@
             } else {
                 // アラーム設定
                 if (!timeInput.value) {
-                    alert("発車時刻を設定してください。");
+                    alert("アラーム時刻を設定してください。");
                     return;
                 }
                 if (!melodySelect.value) {
-                    alert("発車メロディを選択するか、読み込みをお待ちください。");
+                    alert("アラーム音を選択してください。");
                     return;
                 }
 
@@ -245,7 +237,7 @@
                 
                 timeInput.disabled = true;
                 melodySelect.disabled = true;
-                statusDisplay.innerHTML = `<span class="led-text-green">■ 設定中：${alarmTime} 発車</span>`;
+                statusDisplay.innerHTML = `<span class="led-text-green">■ 設定中：${alarmTime} に鳴ります</span>`;
             }
         }
 
@@ -260,7 +252,7 @@
             audioPlayer.play().catch(e => {
                 console.error("Audio playback failed:", e);
                 // 自動再生がブロックされた場合のフォールバックアラート
-                alert("発車時刻です！（ブラウザの制限により音声が再生できませんでした）");
+                alert("時間です！（ブラウザの制限により音声が再生できませんでした）");
             });
 
             // 画面をアラーム状態にする
